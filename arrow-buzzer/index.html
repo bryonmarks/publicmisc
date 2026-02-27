@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arrow Buzzer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #121218;
+      color: #e0e0e6;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      margin-bottom: 2rem;
+      color: #a0a0b0;
+    }
+
+    .controls {
+      display: flex;
+      gap: 1.5rem;
+      align-items: flex-end;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .field label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #808090;
+    }
+
+    .field input {
+      width: 100px;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid #2a2a36;
+      border-radius: 8px;
+      background: #1a1a24;
+      color: #e0e0e6;
+      font-size: 1.1rem;
+      text-align: center;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .field input:focus {
+      border-color: #5a6acf;
+    }
+
+    .btn {
+      padding: 0.55rem 1.8rem;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    .btn:active { transform: scale(0.96); }
+
+    .btn-start {
+      background: #5a6acf;
+      color: #fff;
+    }
+
+    .btn-start:hover { background: #6b7ae0; }
+
+    .btn-stop {
+      background: #cf5a5a;
+      color: #fff;
+    }
+
+    .btn-stop:hover { background: #e06b6b; }
+
+    .arena {
+      position: relative;
+      width: 280px;
+      height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 1rem;
+    }
+
+    .ring {
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      border: 2px solid #2a2a36;
+    }
+
+    .status {
+      font-size: 0.85rem;
+      color: #606070;
+      position: absolute;
+      bottom: -2rem;
+      white-space: nowrap;
+    }
+
+    .status.active { color: #5a6acf; }
+
+    .arrow {
+      font-size: 10rem;
+      line-height: 1;
+      opacity: 0;
+      transform: scale(0.3);
+      transition: none;
+      color: #5a6acf;
+      pointer-events: none;
+    }
+
+    .arrow.show {
+      animation: arrowPop 1.8s ease-out forwards;
+    }
+
+    @keyframes arrowPop {
+      0%   { opacity: 0; transform: scale(0.3); }
+      12%  { opacity: 1; transform: scale(1.1); }
+      20%  { transform: scale(1); }
+      70%  { opacity: 1; }
+      100% { opacity: 0; transform: scale(0.9); }
+    }
+
+    .error {
+      color: #cf5a5a;
+      font-size: 0.8rem;
+      min-height: 1.2rem;
+      margin-top: 0.25rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Arrow Buzzer</h1>
+
+  <div class="controls">
+    <div class="field">
+      <label for="min">Min (sec)</label>
+      <input type="number" id="min" value="5" min="1" step="1">
+    </div>
+    <div class="field">
+      <label for="max">Max (sec)</label>
+      <input type="number" id="max" value="30" min="1" step="1">
+    </div>
+    <button class="btn btn-start" id="toggleBtn">Start</button>
+  </div>
+
+  <div class="error" id="error"></div>
+
+  <div class="arena">
+    <div class="ring"></div>
+    <div class="arrow" id="arrow"></div>
+    <div class="status" id="status">Ready</div>
+  </div>
+
+  <script>
+    const ARROWS = {
+      up:    '\u2191',
+      down:  '\u2193',
+      left:  '\u2190',
+      right: '\u2192',
+    };
+    const DIRECTIONS = Object.keys(ARROWS);
+
+    const minInput  = document.getElementById('min');
+    const maxInput  = document.getElementById('max');
+    const toggleBtn = document.getElementById('toggleBtn');
+    const arrowEl   = document.getElementById('arrow');
+    const statusEl  = document.getElementById('status');
+    const errorEl   = document.getElementById('error');
+
+    let running = false;
+    let timerId = null;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playBeep() {
+      const ctx = getAudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.15);
+
+      gain.gain.setValueAtTime(0.45, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.25);
+    }
+
+    function showArrow() {
+      const dir = DIRECTIONS[Math.floor(Math.random() * DIRECTIONS.length)];
+      arrowEl.textContent = ARROWS[dir];
+      arrowEl.classList.remove('show');
+      void arrowEl.offsetWidth;
+      arrowEl.classList.add('show');
+    }
+
+    function trigger() {
+      playBeep();
+      showArrow();
+      scheduleNext();
+    }
+
+    function scheduleNext() {
+      const minSec = parseFloat(minInput.value);
+      const maxSec = parseFloat(maxInput.value);
+      const delay = (Math.random() * (maxSec - minSec) + minSec) * 1000;
+
+      statusEl.textContent = `Next in ~${Math.round(delay / 1000)}s`;
+      statusEl.classList.add('active');
+
+      timerId = setTimeout(trigger, delay);
+    }
+
+    function validate() {
+      const minVal = parseFloat(minInput.value);
+      const maxVal = parseFloat(maxInput.value);
+
+      if (isNaN(minVal) || isNaN(maxVal)) return 'Enter valid numbers.';
+      if (minVal < 1)    return 'Min must be at least 1 second.';
+      if (maxVal < 1)    return 'Max must be at least 1 second.';
+      if (minVal > maxVal) return 'Min must be less than or equal to max.';
+      return '';
+    }
+
+    function start() {
+      const err = validate();
+      if (err) { errorEl.textContent = err; return; }
+      errorEl.textContent = '';
+
+      running = true;
+      toggleBtn.textContent = 'Stop';
+      toggleBtn.classList.remove('btn-start');
+      toggleBtn.classList.add('btn-stop');
+      minInput.disabled = true;
+      maxInput.disabled = true;
+
+      getAudioCtx();
+      scheduleNext();
+    }
+
+    function stop() {
+      running = false;
+      clearTimeout(timerId);
+      timerId = null;
+
+      toggleBtn.textContent = 'Start';
+      toggleBtn.classList.remove('btn-stop');
+      toggleBtn.classList.add('btn-start');
+      minInput.disabled = false;
+      maxInput.disabled = false;
+
+      statusEl.textContent = 'Ready';
+      statusEl.classList.remove('active');
+      arrowEl.classList.remove('show');
+    }
+
+    toggleBtn.addEventListener('click', () => running ? stop() : start());
+  </script>
+</body>
+</html>
